@@ -115,6 +115,14 @@ function updateStats() {
     [partialData ? "Rumah sukan belum dimuat" : "Perlu semakan padanan", partialData ? "—" : students.filter((s) => s.match !== "matched").length, "⚑", "amber"]
   ].map(([label, count, icon, color]) => `<div class="stat stat-${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><strong>${count.toLocaleString("ms-MY")}</strong><span class="stat-label">${label}</span></div></div>`).join("");
 }
+function syncAdminManager() {
+  const active = isAdmin();
+  $("adminManager").hidden = !active;
+  if (!active) return;
+  const selected = $("editStudent").value;
+  $("editStudent").innerHTML = '<option value="">Pilih murid</option>' + students.slice().sort((a,b)=>a.year.localeCompare(b.year)||a.name.localeCompare(b.name,"ms")).map((s,i)=>`<option value="${esc(JSON.stringify({studentId:s.studentId||"",name:s.name,year:s.year}))}">Tahun ${esc(s.year)} · ${esc(s.name)}${s.className?' · '+esc(s.className):''}</option>`).join("");
+  if ([...$("editStudent").options].some(o=>o.value===selected)) $("editStudent").value=selected;
+}
 async function load() {
   const version = ++loadVersion, requestedToken = token;
   dataState = "loading";
@@ -139,6 +147,7 @@ async function load() {
     opts("year", students.map((s) => s.year), "Semua tahun");
     updateClasses();
     updateStats();
+    syncAdminManager();
     if (partialData) {
       connectionBanner(students.length.toLocaleString("ms-MY") + " nama dan rekod perubatan dimuat. Rumah sukan belum tersedia; kemas kini Apps Script dan cuba semula.", "partial");
       setStatus(data.warning || "Sambungan rumah sukan belum lengkap.", true);
@@ -183,6 +192,7 @@ function clearAdmin() {
   $("q").placeholder = "Cari nama atau rumah sukan…";
   $("modeBadge").textContent = "● PAPARAN GURU";
   $("modeBadge").classList.remove("admin");
+  syncAdminManager();
 }
 function render(resetPage = true) {
   printing = false;
@@ -448,6 +458,25 @@ $("loginform").onsubmit = async (event) => {
   } finally {
     $("submit").disabled = false;
   }
+};
+$("addStudentForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!isAdmin()) return logout(false);
+  const button=event.submitter||event.target.querySelector('button[type="submit"]'), form=new FormData(event.target), payload={token};
+  form.forEach((value,key)=>payload[key]=String(value).trim());button.disabled=true;$("managerStatus").textContent="Menyimpan murid baharu…";
+  try{const response=await api("addStudent",payload);$("managerStatus").textContent=response.message;event.target.reset();await load();}
+  catch(error){$("managerStatus").textContent=error.message;$("managerStatus").classList.add("error");}
+  finally{button.disabled=false;}
+};
+$("houseForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!isAdmin()) return logout(false);
+  const button=event.submitter||event.target.querySelector('button[type="submit"]'), form=new FormData(event.target);let identity;
+  try{identity=JSON.parse(form.get("student"));}catch(e){$("managerStatus").textContent="Pilih murid yang sah.";return;}
+  button.disabled=true;$("managerStatus").classList.remove("error");$("managerStatus").textContent="Mengemas kini rumah sukan…";
+  try{const response=await api("updateHouse",Object.assign({token,house:form.get("house")},identity));$("managerStatus").textContent=response.message;event.target.reset();await load();}
+  catch(error){$("managerStatus").textContent=error.message;$("managerStatus").classList.add("error");}
+  finally{button.disabled=false;}
 };
 setInterval(() => {
   if (token && Date.now() > expiry) logout();
