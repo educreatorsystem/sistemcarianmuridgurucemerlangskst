@@ -27,3 +27,11 @@ body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.16;ba
 footer{color:#eee8ff}footer strong,footer b{color:#ffe6a0}
 @media(max-width:760px){.manager-grid{grid-template-columns:1fr}.manager-fields{grid-template-columns:1fr}.manager-fields .span-two{grid-column:auto}}
 @media(prefers-reduced-motion:reduce){body,.page-orb,.brand-copy h1{animation:none!important}}
+.manager-card:has(.student-suggestions){min-width:0}
+#houseForm>label[for="editStudent"]{margin-bottom:.35rem}
+#studentSearchStatus{min-height:1.25em;margin:.35rem 0 .65rem;overflow-wrap:anywhere}
+.student-suggestions{list-style:none;margin:0 0 1rem;padding:.3rem;max-height:17rem;overflow:auto;background:#fff;border:1px solid #ddd5f1;border-radius:14px;scroll-padding:.3rem}
+.student-suggestions li+li{border-top:1px solid #eee9f7}
+.student-suggestions button{display:grid;gap:.25rem;text-align:left;background:#fff;color:#211a3b;white-space:normal;overflow-wrap:anywhere}
+.student-suggestions button:is(:hover,:focus-visible){transform:none;background:#f2ebff;outline:2px solid #7451c1;outline-offset:-2px}
+.student-suggestions small{color:#57506d;font-weight:500}

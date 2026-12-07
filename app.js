@@ -115,14 +115,100 @@ function updateStats() {
     [partialData ? "Rumah sukan belum dimuat" : "Perlu semakan padanan", partialData ? "—" : students.filter((s) => s.match !== "matched").length, "⚑", "amber"]
   ].map(([label, count, icon, color]) => `<div class="stat stat-${color}"><span class="stat-icon" aria-hidden="true">${icon}</span><div><strong>${count.toLocaleString("ms-MY")}</strong><span class="stat-label">${label}</span></div></div>`).join("");
 }
-function syncAdminManager() {
-  const active = isAdmin();
-  $("adminManager").hidden = !active;
-  if (!active) return;
-  const selected = $("editStudent").value;
-  $("editStudent").innerHTML = '<option value="">Pilih murid</option>' + students.slice().sort((a,b)=>a.year.localeCompare(b.year)||a.name.localeCompare(b.name,"ms")).map((s,i)=>`<option value="${esc(JSON.stringify({studentId:s.studentId||"",name:s.name,year:s.year}))}">Tahun ${esc(s.year)} · ${esc(s.name)}${s.className?' · '+esc(s.className):''}</option>`).join("");
-  if ([...$("editStudent").options].some(o=>o.value===selected)) $("editStudent").value=selected;
+let adminSearchIndex = [], chosenStudent = null, savingHouse = false;
+const searchKey = (value) => String(value ?? "").normalize("NFKD").toUpperCase()
+  .replace(/[\u0300-\u036f\u200b-\u200d]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+function buildAdminSearch(rows) {
+  return rows.map(student => ({
+    student,
+    name: searchKey(student.name),
+    key: searchKey([student.name, student.className, student.teacher, "Tahun", student.year, student.house, student.studentId].join(" "))
+  })).sort((a,b) => a.name.localeCompare(b.name,"ms"));
 }
+function findAdminStudents(index, query) {
+  const key = searchKey(query);
+  if (!key) return [];
+  const terms = key.split(" ");
+  return index.filter(entry => terms.every(term => entry.key.includes(term)))
+    .sort((a,b) => Number(b.name.startsWith(key)) - Number(a.name.startsWith(key)));
+}
+function closeSuggestions() {
+  $("studentSuggestions").hidden = true;
+  $("studentSuggestions").replaceChildren();
+}
+function showStudentSuggestions() {
+  closeSuggestions();
+  if (!isAdmin() || chosenStudent || !adminSearchIndex.length) return;
+  const query = $("editStudent").value;
+  if (!searchKey(query)) {
+    $("studentSearchStatus").textContent = "Taip untuk melihat cadangan murid.";
+    return;
+  }
+  const matches = findAdminStudents(adminSearchIndex, query);
+  $("studentSearchStatus").textContent = !matches.length ? "Tiada murid sepadan." :
+    matches.length > 12 ? `12 daripada ${matches.length} padanan. Tambah kata kunci untuk mengecilkan carian.` :
+    `${matches.length} padanan. Pilih seorang murid daripada cadangan.`;
+  for (const {student} of matches.slice(0,12)) {
+    const item = document.createElement("li"), button = document.createElement("button"),
+      name = document.createElement("strong"), details = document.createElement("small");
+    button.type = "button";
+    name.textContent = student.name;
+    details.textContent = [student.className || "Kelas belum direkodkan", "Tahun " + student.year,
+      student.teacher ? "Guru: " + student.teacher : "Guru belum direkodkan",
+      student.house ? "Rumah: " + student.house : "Belum berumah",
+      student.studentId ? "ID: " + student.studentId : ""].filter(Boolean).join(" · ");
+    button.append(name, details);
+    button.onclick = () => {
+      if (!isAdmin() || savingHouse) return;
+      const sameYear = adminSearchIndex.filter(({student:s}) => s.year === student.year);
+      const sameName = s => window.SKST_DATA.normalize(s.name) === window.SKST_DATA.normalize(student.name);
+      if (sameYear.filter(({student:s}) => student.studentId ? s.studentId === student.studentId : sameName(s)).length !== 1) {
+        $("studentSearchStatus").textContent = "Rekod bertindih. Sila semak ID murid dalam Google Sheet sebelum menyimpan.";
+        return;
+      }
+      chosenStudent = student;
+      $("editStudent").value = student.name;
+      $("houseForm").elements.house.value = student.house;
+      $("saveHouse").disabled = false;
+      closeSuggestions();
+      $("studentSearchStatus").textContent = "Dipilih: " + student.name + " · " + details.textContent;
+      $("houseForm").elements.house.focus();
+    };
+    item.append(button);
+    $("studentSuggestions").append(item);
+  }
+  $("studentSuggestions").hidden = !matches.length;
+}
+function syncAdminManager(adminDataset = false) {
+  const active = isAdmin() && adminDataset;
+  $("adminManager").hidden = !active;
+  adminSearchIndex = active ? buildAdminSearch(students) : [];
+  chosenStudent = null;
+  $("houseForm").reset();
+  $("saveHouse").disabled = true;
+  closeSuggestions();
+  $("studentSearchStatus").textContent = "";
+}
+$("editStudent").addEventListener("input", () => {
+  chosenStudent = null;
+  $("saveHouse").disabled = true;
+  $("houseForm").elements.house.value = "";
+  showStudentSuggestions();
+});
+$("editStudent").addEventListener("focus", showStudentSuggestions);
+$("houseForm").addEventListener("keydown", (event) => {
+  const options = [...$("studentSuggestions").querySelectorAll("button")];
+  const index = options.indexOf(event.target);
+  if (event.key === "Escape" && options.length) {
+    $("editStudent").focus();
+    closeSuggestions();
+    event.preventDefault();
+  } else if (options.length && ((event.target === $("editStudent") && event.key === "ArrowDown") || (index >= 0 && ["ArrowDown","ArrowUp"].includes(event.key)))) {
+    event.preventDefault();
+    const next = index + (event.key === "ArrowDown" ? 1 : -1);
+    (options[Math.min(next, options.length - 1)] || $("editStudent")).focus();
+  }
+});
 async function load() {
   const version = ++loadVersion, requestedToken = token;
   dataState = "loading";
@@ -147,7 +233,7 @@ async function load() {
     opts("year", students.map((s) => s.year), "Semua tahun");
     updateClasses();
     updateStats();
-    syncAdminManager();
+    syncAdminManager(data.admin);
     if (partialData) {
       connectionBanner(students.length.toLocaleString("ms-MY") + " nama dan rekod perubatan dimuat. Rumah sukan belum tersedia; kemas kini Apps Script dan cuba semula.", "partial");
       setStatus(data.warning || "Sambungan rumah sukan belum lengkap.", true);
@@ -471,12 +557,13 @@ $("addStudentForm").onsubmit = async (event) => {
 $("houseForm").onsubmit = async (event) => {
   event.preventDefault();
   if (!isAdmin()) return logout(false);
-  const button=event.submitter||event.target.querySelector('button[type="submit"]'), form=new FormData(event.target);let identity;
-  try{identity=JSON.parse(form.get("student"));}catch(e){$("managerStatus").textContent="Pilih murid yang sah.";return;}
-  button.disabled=true;$("managerStatus").classList.remove("error");$("managerStatus").textContent="Mengemas kini rumah sukan…";
-  try{const response=await api("updateHouse",Object.assign({token,house:form.get("house")},identity));$("managerStatus").textContent=response.message;event.target.reset();await load();}
+  if (savingHouse || !chosenStudent) return;
+  const button=$("saveHouse"), form=new FormData(event.target);
+  const {name, year, studentId} = chosenStudent, identity={name,year,studentId};
+  savingHouse=true;button.disabled=true;$("editStudent").disabled=true;$("managerStatus").classList.remove("error");$("managerStatus").textContent="Mengemas kini rumah sukan…";
+  try{const response=await api("updateHouse",Object.assign({token,house:form.get("house")},identity));$("managerStatus").textContent=response.message;chosenStudent=null;event.target.reset();$("studentSearchStatus").textContent="";await load();}
   catch(error){$("managerStatus").textContent=error.message;$("managerStatus").classList.add("error");}
-  finally{button.disabled=false;}
+  finally{savingHouse=false;$("editStudent").disabled=false;button.disabled=!chosenStudent;}
 };
 setInterval(() => {
   if (token && Date.now() > expiry) logout();
